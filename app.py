@@ -7,7 +7,7 @@ DEFAULT_PATH = Path(__file__).parent / "ecommerce_cleaned.csv"
 BLUE, PINK = "#00E5FF", "#FF3D81"
 TENURE = ["New", "Regular", "Loyal", "Long-Term"]
 
-st.set_page_config(page_title="E-Commerce Churn Matrix", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="E-Commerce Churn Matrix", page_icon="", layout="wide")
 
 st.markdown("""
 <style>
@@ -54,7 +54,7 @@ def rate_chart(data, column, title, order=None):
             f"while {rates.idxmin()} has the lowest ({rates.min():.1f}%).")
 
 
-st.title("⚡ E-Commerce Churn Matrix")
+st.title("E-Commerce Churn Matrix")
 st.caption("Customer churn analysis dashboard")
 
 if not DEFAULT_PATH.exists():
