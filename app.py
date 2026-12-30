@@ -4,19 +4,19 @@ import plotly.express as px
 import streamlit as st
 
 DEFAULT_PATH = Path(__file__).parent / "ecommerce_cleaned.csv"
-BLUE, PURPLE = "#8EC5F4", "#B39DDB"
+BLUE, PINK = "#5B8DB8", "#C9737F"
 TENURE = ["New", "Regular", "Loyal", "Long-Term"]
 
-st.set_page_config(page_title="E-Commerce Churn Insights", page_icon="🪻", layout="wide")
+st.set_page_config(page_title="E-Commerce Churn Matrix", page_icon="⚡", layout="wide")
 
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@500;600&display=swap');
-.stApp {background:#FFFFFF; color:#3D3756;}
-h1,h2,h3 {font-family:'Poppins',sans-serif; color:#6F5BB5 !important;}
-[data-testid="stSidebar"] {background:#F3EFFC; border-right:1px solid #DDD3F5;}
-[data-testid="stMetric"] {background:#EEF6FF; border:1px solid #CFE4FA;
-  border-radius:16px; padding:16px;}
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800&display=swap');
+.stApp {background-color:#000; color:#E6EDF3;}
+h1,h2,h3 {font-family:'Orbitron',sans-serif; color:#8FB8DA !important;}
+[data-testid="stSidebar"] {background:#0B0F14; border-right:1px solid #5B8DB8;}
+[data-testid="stMetric"] {background:#11161D; border:1px solid #5B8DB8;
+  padding:14px;}
 </style>
 """, unsafe_allow_html=True)
 
@@ -34,8 +34,8 @@ def load_data(path):
 
 
 def style(fig):
-    fig.update_layout(template="plotly_white", paper_bgcolor="#FFFFFF",
-                      plot_bgcolor="rgba(0,0,0,0)", font_color="#3D3756", height=380)
+    fig.update_layout(template="plotly_dark", paper_bgcolor="#11161D",
+                      plot_bgcolor="rgba(0,0,0,0)", font_color="#E6EDF3", height=380)
     return fig
 
 
@@ -50,7 +50,7 @@ def rate_chart(data, column, title, order=None):
             f"while {rates.idxmin()} has the lowest ({rates.min():.1f}%).")
 
 
-st.title("🪻 E-Commerce Churn Insights")
+st.title("⚡ E-Commerce Churn Matrix")
 st.caption("Customer churn analysis dashboard")
 
 if not DEFAULT_PATH.exists():
@@ -103,7 +103,7 @@ c4.metric("Average Tenure", f"{filtered['Tenure'].mean():.1f} months")
 left, right = st.columns(2)
 with left:
     fig = px.pie(filtered, names="CustomerStatus", hole=0.6, title="Customer Churn Distribution",
-                 color="CustomerStatus", color_discrete_map={"Active": BLUE, "Churned": PURPLE})
+                 color="CustomerStatus", color_discrete_map={"Active": BLUE, "Churned": PINK})
     st.plotly_chart(style(fig), width="stretch")
     st.info(f"**Insight:** {filtered['Churn'].mean() * 100:.1f}% of the selected customers have churned.")
     rate_chart(filtered, "ComplaintStatus", "Churn Rate by Complaint Status")
@@ -114,7 +114,7 @@ with right:
     rate_chart(filtered, "PreferedOrderCat", "Churn Rate by Order Category")
     cols = ["Churn", "Tenure", "SatisfactionScore", "OrderCount", "HourSpendOnApp", "CashbackAmount"]
     fig = px.imshow(filtered[cols].corr(), text_auto=".2f", zmin=-1, zmax=1,
-                    color_continuous_scale=[PURPLE, "#FFFFFF", BLUE], title="Correlation Heatmap")
+                    color_continuous_scale=[PINK, "#000000", BLUE], title="Correlation Heatmap")
     st.plotly_chart(style(fig), width="stretch")
     st.info("**Insight:** Values near 1 or -1 show a strong linear link; values near 0 show a weak one.")
 
