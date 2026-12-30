@@ -4,19 +4,23 @@ import plotly.express as px
 import streamlit as st
 
 DEFAULT_PATH = Path(__file__).parent / "ecommerce_cleaned.csv"
-BLUE, PINK = "#5B8DB8", "#C9737F"
+BLUE, PINK = "#00E5FF", "#FF3D81"
 TENURE = ["New", "Regular", "Loyal", "Long-Term"]
 
-st.set_page_config(page_title="E-Commerce Churn Matrix", page_icon="", layout="wide")
+st.set_page_config(page_title="E-Commerce Churn Matrix", page_icon="⚡", layout="wide")
 
 st.markdown("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800&display=swap');
-.stApp {background-color:#000; color:#E6EDF3;}
-h1,h2,h3 {font-family:'Orbitron',sans-serif; color:#8FB8DA !important;}
-[data-testid="stSidebar"] {background:#0B0F14; border-right:1px solid #5B8DB8;}
-[data-testid="stMetric"] {background:#11161D; border:1px solid #5B8DB8;
-  padding:14px;}
+.stApp {background-color:#000; color:#E6FBFF;
+  background-image:linear-gradient(rgba(0,229,255,.07) 1px,transparent 1px),
+  linear-gradient(90deg,rgba(0,229,255,.07) 1px,transparent 1px);
+  background-size:40px 40px;}
+h1,h2,h3 {font-family:'Orbitron',sans-serif; color:#00E5FF !important;
+  text-shadow:0 0 12px rgba(0,229,255,.6);}
+[data-testid="stSidebar"] {background:#020B12; border-right:1px solid #00E5FF;}
+[data-testid="stMetric"] {background:#03121C; border:1px solid #00E5FF;
+  padding:14px; box-shadow:0 0 14px rgba(0,229,255,.35);}
 </style>
 """, unsafe_allow_html=True)
 
@@ -34,8 +38,8 @@ def load_data(path):
 
 
 def style(fig):
-    fig.update_layout(template="plotly_dark", paper_bgcolor="#11161D",
-                      plot_bgcolor="rgba(0,0,0,0)", font_color="#E6EDF3", height=380)
+    fig.update_layout(template="plotly_dark", paper_bgcolor="rgba(3,18,28,.9)",
+                      plot_bgcolor="rgba(0,0,0,0)", font_color="#E6FBFF", height=380)
     return fig
 
 
@@ -50,7 +54,7 @@ def rate_chart(data, column, title, order=None):
             f"while {rates.idxmin()} has the lowest ({rates.min():.1f}%).")
 
 
-st.title("E-Commerce Churn Matrix")
+st.title("⚡ E-Commerce Churn Matrix")
 st.caption("Customer churn analysis dashboard")
 
 if not DEFAULT_PATH.exists():
