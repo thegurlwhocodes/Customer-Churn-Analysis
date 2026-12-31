@@ -4,23 +4,19 @@ import plotly.express as px
 import streamlit as st
 
 DEFAULT_PATH = Path(__file__).parent / "ecommerce_cleaned.csv"
-BLUE, PINK = "#00E5FF", "#FF3D81"
+BLUE, PINK = "#D4D4D4", "#6B6B6B"
 TENURE = ["New", "Regular", "Loyal", "Long-Term"]
 
-st.set_page_config(page_title="E-Commerce Churn Matrix", page_icon="", layout="wide")
+st.set_page_config(page_title="E-Commerce Churn Matrix", page_icon="⚡", layout="wide")
 
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800&display=swap');
-.stApp {background-color:#000; color:#E6FBFF;
-  background-image:linear-gradient(rgba(0,229,255,.07) 1px,transparent 1px),
-  linear-gradient(90deg,rgba(0,229,255,.07) 1px,transparent 1px);
-  background-size:40px 40px;}
-h1,h2,h3 {font-family:'Orbitron',sans-serif; color:#00E5FF !important;
-  text-shadow:0 0 12px rgba(0,229,255,.6);}
-[data-testid="stSidebar"] {background:#020B12; border-right:1px solid #00E5FF;}
-[data-testid="stMetric"] {background:#03121C; border:1px solid #00E5FF;
-  padding:14px; box-shadow:0 0 14px rgba(0,229,255,.35);}
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@500;700&display=swap');
+.stApp {background-color:#0E0E0E; color:#EDEDED;}
+h1,h2,h3 {font-family:'Inter',sans-serif; color:#FFFFFF !important;}
+[data-testid="stSidebar"] {background:#161616; border-right:1px solid #333333;}
+[data-testid="stMetric"] {background:#1C1C1C; border:1px solid #333333;
+  border-radius:10px; padding:14px;}
 </style>
 """, unsafe_allow_html=True)
 
@@ -38,8 +34,8 @@ def load_data(path):
 
 
 def style(fig):
-    fig.update_layout(template="plotly_dark", paper_bgcolor="rgba(3,18,28,.9)",
-                      plot_bgcolor="rgba(0,0,0,0)", font_color="#E6FBFF", height=380)
+    fig.update_layout(template="plotly_dark", paper_bgcolor="#1C1C1C",
+                      plot_bgcolor="rgba(0,0,0,0)", font_color="#EDEDED", height=380)
     return fig
 
 
@@ -54,7 +50,7 @@ def rate_chart(data, column, title, order=None):
             f"while {rates.idxmin()} has the lowest ({rates.min():.1f}%).")
 
 
-st.title("E-Commerce Churn Matrix")
+st.title("⚡ E-Commerce Churn Matrix")
 st.caption("Customer churn analysis dashboard")
 
 if not DEFAULT_PATH.exists():
@@ -118,7 +114,7 @@ with right:
     rate_chart(filtered, "PreferedOrderCat", "Churn Rate by Order Category")
     cols = ["Churn", "Tenure", "SatisfactionScore", "OrderCount", "HourSpendOnApp", "CashbackAmount"]
     fig = px.imshow(filtered[cols].corr(), text_auto=".2f", zmin=-1, zmax=1,
-                    color_continuous_scale=[PINK, "#000000", BLUE], title="Correlation Heatmap")
+                    color_continuous_scale=[PINK, "#0E0E0E", BLUE], title="Correlation Heatmap")
     st.plotly_chart(style(fig), width="stretch")
     st.info("**Insight:** Values near 1 or -1 show a strong linear link; values near 0 show a weak one.")
 
