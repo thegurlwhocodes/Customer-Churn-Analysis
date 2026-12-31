@@ -14,7 +14,7 @@ GRAPH_COLORS = [
 ]
 TENURE = ["New", "Regular", "Loyal", "Long-Term"]
 
-st.set_page_config(page_title="E-Commerce Churn Matrix", page_icon="⚡", layout="wide")
+st.set_page_config(page_title="E-Commerce Churn Matrix", page_icon="", layout="wide")
 
 
 @st.cache_data
@@ -45,7 +45,7 @@ def rate_chart(data, column, title, color, order=None):
             f"while {rates.idxmin()} has the lowest ({rates.min():.1f}%).")
 
 
-st.title("⚡ E-Commerce Churn Matrix")
+st.title("E-Commerce Churn Matrix")
 st.caption("Customer churn analysis dashboard")
 
 if not DEFAULT_PATH.exists():
@@ -119,7 +119,7 @@ def analysis():
 
 
 def final_findings():
-    st.header("Final Findings (Full Dataset)")
+    st.header("Final Findings")
     st.markdown("""
     - Overall churn is 16.8%.
     - New customers (0–6 months) churn the most (32.4%).
