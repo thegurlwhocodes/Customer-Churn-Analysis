@@ -4,7 +4,14 @@ import plotly.express as px
 import streamlit as st
 
 DEFAULT_PATH = Path(__file__).parent / "ecommerce_cleaned.csv"
-BLUE, PINK = "#D4D4D4", "#6B6B6B"
+GRAPH_COLORS = [
+    "#6478D3",
+    "#36A69A",
+    "#D9A441",
+    "#9B7ACB",
+    "#D47777",
+    "#5985A8"
+]
 TENURE = ["New", "Regular", "Loyal", "Long-Term"]
 
 st.set_page_config(page_title="E-Commerce Churn Matrix", page_icon="⚡", layout="wide")
@@ -39,12 +46,12 @@ def style(fig):
     return fig
 
 
-def rate_chart(data, column, title, order=None):
+def rate_chart(data, column, title, color, order=None):
     rates = data.groupby(column)["Churn"].mean().mul(100)
     rates = rates.reindex([x for x in order if x in rates.index]) if order else rates.sort_values(ascending=False)
     table = rates.reset_index(name="Churn Rate (%)")
     fig = px.bar(table, x=column, y="Churn Rate (%)", title=title,
-                 text_auto=".1f", color_discrete_sequence=[BLUE])
+                 text_auto=".1f", color_discrete_sequence=[color])
     st.plotly_chart(style(fig), width="stretch")
     st.info(f"**Insight:** {rates.idxmax()} has the highest churn ({rates.max():.1f}%), "
             f"while {rates.idxmin()} has the lowest ({rates.min():.1f}%).")
@@ -103,18 +110,18 @@ c4.metric("Average Tenure", f"{filtered['Tenure'].mean():.1f} months")
 left, right = st.columns(2)
 with left:
     fig = px.pie(filtered, names="CustomerStatus", hole=0.6, title="Customer Churn Distribution",
-                 color="CustomerStatus", color_discrete_map={"Active": BLUE, "Churned": PINK})
+                 color="CustomerStatus", color_discrete_map={"Active": GRAPH_COLORS[1], "Churned": GRAPH_COLORS[4]})
     st.plotly_chart(style(fig), width="stretch")
     st.info(f"**Insight:** {filtered['Churn'].mean() * 100:.1f}% of the selected customers have churned.")
-    rate_chart(filtered, "ComplaintStatus", "Churn Rate by Complaint Status")
-    rate_chart(filtered, "SatisfactionLevel", "Churn Rate by Satisfaction Level",
+    rate_chart(filtered, "ComplaintStatus", "Churn Rate by Complaint Status", GRAPH_COLORS[2])
+    rate_chart(filtered, "SatisfactionLevel", "Churn Rate by Satisfaction Level", GRAPH_COLORS[3],
                ["Dissatisfied", "Neutral", "Satisfied"])
 with right:
-    rate_chart(filtered, "TenureGroup", "Churn Rate by Tenure Group", TENURE)
-    rate_chart(filtered, "PreferedOrderCat", "Churn Rate by Order Category")
+    rate_chart(filtered, "TenureGroup", "Churn Rate by Tenure Group", GRAPH_COLORS[0], TENURE)
+    rate_chart(filtered, "PreferedOrderCat", "Churn Rate by Order Category", GRAPH_COLORS[5])
     cols = ["Churn", "Tenure", "SatisfactionScore", "OrderCount", "HourSpendOnApp", "CashbackAmount"]
     fig = px.imshow(filtered[cols].corr(), text_auto=".2f", zmin=-1, zmax=1,
-                    color_continuous_scale=[PINK, "#0E0E0E", BLUE], title="Correlation Heatmap")
+                    color_continuous_scale=[GRAPH_COLORS[4], "#0E0E0E", GRAPH_COLORS[0]], title="Correlation Heatmap")
     st.plotly_chart(style(fig), width="stretch")
     st.info("**Insight:** Values near 1 or -1 show a strong linear link; values near 0 show a weak one.")
 
