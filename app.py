@@ -89,49 +89,66 @@ if filtered.empty:
     st.warning("No customers match these filters. Remove a filter to continue.")
     st.stop()
 
-c1, c2, c3, c4 = st.columns(4)
-c1.metric("Total Customers", f"{len(filtered):,}")
-c2.metric("Churned Customers", f"{int(filtered['Churn'].sum()):,}")
-c3.metric("Churn Rate", f"{filtered['Churn'].mean() * 100:.1f}%")
-c4.metric("Average Tenure", f"{filtered['Tenure'].mean():.1f} months")
+def overview():
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Total Customers", f"{len(filtered):,}")
+    c2.metric("Churned Customers", f"{int(filtered['Churn'].sum()):,}")
+    c3.metric("Churn Rate", f"{filtered['Churn'].mean() * 100:.1f}%")
+    c4.metric("Average Tenure", f"{filtered['Tenure'].mean():.1f} months")
 
-left, right = st.columns(2)
-with left:
     fig = px.pie(filtered, names="CustomerStatus", hole=0.6, title="Customer Churn Distribution",
                  color="CustomerStatus", color_discrete_map={"Active": GRAPH_COLORS[1], "Churned": GRAPH_COLORS[4]})
     st.plotly_chart(style(fig), width="stretch")
     st.info(f"**Insight:** {filtered['Churn'].mean() * 100:.1f}% of the selected customers have churned.")
-    rate_chart(filtered, "ComplaintStatus", "Churn Rate by Complaint Status", GRAPH_COLORS[2])
-    rate_chart(filtered, "SatisfactionLevel", "Churn Rate by Satisfaction Level", GRAPH_COLORS[3],
-               ["Dissatisfied", "Neutral", "Satisfied"])
-with right:
-    rate_chart(filtered, "TenureGroup", "Churn Rate by Tenure Group", GRAPH_COLORS[0], TENURE)
-    rate_chart(filtered, "PreferedOrderCat", "Churn Rate by Order Category", GRAPH_COLORS[5])
-    cols = ["Churn", "Tenure", "SatisfactionScore", "OrderCount", "HourSpendOnApp", "CashbackAmount"]
-    fig = px.imshow(filtered[cols].corr(), text_auto=".2f", zmin=-1, zmax=1,
-                    color_continuous_scale=[GRAPH_COLORS[4], "#FFFFFF", GRAPH_COLORS[0]], title="Correlation Heatmap")
-    st.plotly_chart(style(fig), width="stretch")
-    st.info("**Insight:** Values near 1 or -1 show a strong linear link; values near 0 show a weak one.")
 
-st.header("Final Findings (Full Dataset)")
-st.markdown("""
-- Overall churn is 16.8%.
-- New customers (0–6 months) churn the most (32.4%).
-- Customers who complained churn more (about 32% vs 11%).
-- Mobile Phone category buyers have the highest churn (27.4%).
 
-**Recommendations:** improve onboarding, resolve complaints quickly, and investigate Mobile Phone category churn.
-""")
-st.header("Data Explorer")
-search = st.text_input("Search by Customer ID")
-columns = st.multiselect("Columns to show", list(filtered.columns), default=list(filtered.columns))
-table = filtered
-if search:
-    table = table[table["CustomerID"].astype(str).str.contains(search.strip(), regex=False)]
-st.caption(f"Showing {len(table):,} customers")
-st.dataframe(table[columns], hide_index=True)
+def analysis():
+    left, right = st.columns(2)
+    with left:
+        rate_chart(filtered, "ComplaintStatus", "Churn Rate by Complaint Status", GRAPH_COLORS[2])
+        rate_chart(filtered, "SatisfactionLevel", "Churn Rate by Satisfaction Level", GRAPH_COLORS[3],
+                   ["Dissatisfied", "Neutral", "Satisfied"])
+    with right:
+        rate_chart(filtered, "TenureGroup", "Churn Rate by Tenure Group", GRAPH_COLORS[0], TENURE)
+        rate_chart(filtered, "PreferedOrderCat", "Churn Rate by Order Category", GRAPH_COLORS[5])
+        cols = ["Churn", "Tenure", "SatisfactionScore", "OrderCount", "HourSpendOnApp", "CashbackAmount"]
+        fig = px.imshow(filtered[cols].corr(), text_auto=".2f", zmin=-1, zmax=1,
+                        color_continuous_scale=[GRAPH_COLORS[4], "#FFFFFF", GRAPH_COLORS[0]], title="Correlation Heatmap")
+        st.plotly_chart(style(fig), width="stretch")
+        st.info("**Insight:** Values near 1 or -1 show a strong linear link; values near 0 show a weak one.")
 
-with st.expander("Summary Statistics"):
-    summary = filtered.drop(columns="CustomerID").describe().round(2)
-    st.dataframe(summary)
-    st.download_button("Download Summary (CSV)", summary.to_csv(), "summary_statistics.csv", "text/csv")
+
+def final_findings():
+    st.header("Final Findings (Full Dataset)")
+    st.markdown("""
+    - Overall churn is 16.8%.
+    - New customers (0–6 months) churn the most (32.4%).
+    - Customers who complained churn more (about 32% vs 11%).
+    - Mobile Phone category buyers have the highest churn (27.4%).
+
+    **Recommendations:** improve onboarding, resolve complaints quickly, and investigate Mobile Phone category churn.
+    """)
+
+
+def data_explorer():
+    st.header("Data Explorer")
+    search = st.text_input("Search by Customer ID")
+    columns = st.multiselect("Columns to show", list(filtered.columns), default=list(filtered.columns))
+    table = filtered
+    if search:
+        table = table[table["CustomerID"].astype(str).str.contains(search.strip(), regex=False)]
+    st.caption(f"Showing {len(table):,} customers")
+    st.dataframe(table[columns], hide_index=True)
+
+    with st.expander("Summary Statistics"):
+        summary = filtered.drop(columns="CustomerID").describe().round(2)
+        st.dataframe(summary)
+        st.download_button("Download Summary (CSV)", summary.to_csv(), "summary_statistics.csv", "text/csv")
+
+
+st.navigation([
+    st.Page(overview, title="Overview", default=True),
+    st.Page(analysis, title="Analysis"),
+    st.Page(final_findings, title="Final Findings"),
+    st.Page(data_explorer, title="Data Explorer"),
+]).run()
