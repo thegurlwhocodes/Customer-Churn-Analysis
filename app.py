@@ -16,17 +16,6 @@ TENURE = ["New", "Regular", "Loyal", "Long-Term"]
 
 st.set_page_config(page_title="E-Commerce Churn Matrix", page_icon="⚡", layout="wide")
 
-st.markdown("""
-<style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@500;700&display=swap');
-.stApp {background-color:#0E0E0E; color:#EDEDED;}
-h1,h2,h3 {font-family:'Inter',sans-serif; color:#FFFFFF !important;}
-[data-testid="stSidebar"] {background:#161616; border-right:1px solid #333333;}
-[data-testid="stMetric"] {background:#1C1C1C; border:1px solid #333333;
-  border-radius:10px; padding:14px;}
-</style>
-""", unsafe_allow_html=True)
-
 
 @st.cache_data
 def load_data(path):
@@ -41,8 +30,7 @@ def load_data(path):
 
 
 def style(fig):
-    fig.update_layout(template="plotly_dark", paper_bgcolor="#1C1C1C",
-                      plot_bgcolor="rgba(0,0,0,0)", font_color="#EDEDED", height=380)
+    fig.update_layout(height=380)
     return fig
 
 
@@ -121,7 +109,7 @@ with right:
     rate_chart(filtered, "PreferedOrderCat", "Churn Rate by Order Category", GRAPH_COLORS[5])
     cols = ["Churn", "Tenure", "SatisfactionScore", "OrderCount", "HourSpendOnApp", "CashbackAmount"]
     fig = px.imshow(filtered[cols].corr(), text_auto=".2f", zmin=-1, zmax=1,
-                    color_continuous_scale=[GRAPH_COLORS[4], "#0E0E0E", GRAPH_COLORS[0]], title="Correlation Heatmap")
+                    color_continuous_scale=[GRAPH_COLORS[4], "#FFFFFF", GRAPH_COLORS[0]], title="Correlation Heatmap")
     st.plotly_chart(style(fig), width="stretch")
     st.info("**Insight:** Values near 1 or -1 show a strong linear link; values near 0 show a weak one.")
 
