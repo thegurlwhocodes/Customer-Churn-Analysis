@@ -39,7 +39,7 @@ FILTERS = {"CustomerStatus": "Customer status", "Gender": "Gender", "TenureGroup
            "ComplaintStatus": "Complaint status"}
 
 
-# ---------- Data ----------
+#Data
 def clean(raw):
     """Same steps and mappings as the notebook. No rows are removed."""
     df = raw.copy()
@@ -85,14 +85,13 @@ def load(content, name):
         raise ValueError("The file has no rows.")
     return raw, clean(raw)
 
-
 def rates(d, col):
     t = d.groupby(col, observed=True)["Churn"].agg(customers="count", churned="sum", churn_rate="mean")
     t["churn_rate"] = (t["churn_rate"] * 100).round(2)
     return t
 
 
-# ---------- The seven notebook charts ----------
+#The seven notebook charts
 def summary_of(d, col):
     t = d.groupby(col, observed=False)["Churn"].agg(total_customer="count", churned_customer="sum",
                                                     churn_rate="mean")
@@ -215,7 +214,7 @@ def show(fig):
     st.plotly_chart(fig, width="stretch", theme=None)  # theme=None keeps notebook colors
 
 
-# ---------- Insights and exports ----------
+#Insights and exports
 def insights(d):
     out = [f"Overall churn is {d.Churn.mean():.1%}; retention is {1 - d.Churn.mean():.1%}."]
     for col, name in [("TenureGroup", "tenure group"), ("ComplaintStatus", "complaint status"),
@@ -287,7 +286,7 @@ def rate_table(col):
     st.dataframe(rates(df, col), width="stretch")
 
 
-# ---------- Pages ----------
+#Pages
 def overview():
     cols = st.columns(3)
     notes = ["Customers in selection", "Have not churned", "Have churned", "Churned ÷ total",
@@ -399,12 +398,12 @@ def business():
     b.download_button("Download filtered customers", csv(df), "filtered_customers.csv", "text/csv")
 
 
-# ---------- Navigation, upload and filters ----------
+#Navigation, upload and filters
 pages = [(overview, "Executive Overview", "dashboard"), (customers, "Customer Analysis", "group"),
          (churn, "Churn Analysis", "trending_down"), (complaints, "Complaints and Satisfaction", "reviews"),
          (categories, "Order Category", "category"), (correlation, "Correlation Analysis", "grid_on"),
          (business, "Insights and Recommendations", "lightbulb")]
-st.sidebar.title("📊 " + APP)
+st.sidebar.title(" " + APP)
 st.sidebar.caption("Customer Analytics & Retention Insights")
 page = st.navigation([st.Page(f, title=t, icon=f":material/{i}:", url_path=f.__name__) for f, t, i in pages])
 st.title(page.title)
