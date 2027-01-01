@@ -1,154 +1,453 @@
-from pathlib import Path
+"""E-Commerce Churn Intelligence. Run with: streamlit run app.py"""
+import io
+from xml.sax.saxutils import escape
+
+import numpy as np
 import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
 import streamlit as st
+from reportlab.lib import colors
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
 
-DEFAULT_PATH = Path(__file__).parent / "ecommerce_cleaned.csv"
-GRAPH_COLORS = [
-    "#6478D3",
-    "#36A69A",
-    "#D9A441",
-    "#9B7ACB",
-    "#D47777",
-    "#5985A8"
-]
-TENURE = ["New", "Regular", "Loyal", "Long-Term"]
+APP = "E-Commerce Churn Intelligence"
+st.set_page_config(page_title=APP, page_icon="📊", layout="wide")
+for key, value in {"base": "light", "primaryColor": "#2563EB", "backgroundColor": "#F4F7FB",
+                   "secondaryBackgroundColor": "#FFFFFF", "textColor": "#172033"}.items():
+    st.config.set_option(f"theme.{key}", value)
+st.markdown("""<style>
+.stApp{background:#F4F7FB;color:#172033}
+[data-testid="stSidebar"]{background:#E9EFF6;border-right:1px solid #E2E8F0}
+[data-testid="stMetric"],.stPlotlyChart{background:#fff;border:1px solid #E2E8F0;border-radius:12px;
+ padding:12px;box-shadow:0 2px 8px rgba(23,32,51,.05)}
+.stPlotlyChart{padding:4px}
+[data-testid="stCaptionContainer"]{color:#64748B}
+</style>""", unsafe_allow_html=True)
 
-st.set_page_config(page_title="E-Commerce Churn Matrix", page_icon="", layout="wide")
+MEDIAN_COLS = ["Tenure", "WarehouseToHome", "HourSpendOnApp", "OrderAmountHikeFromlastYear",
+               "CouponUsed", "OrderCount", "DaySinceLastOrder"]
+REQUIRED = MEDIAN_COLS + ["CustomerID", "Churn", "Gender", "PreferredLoginDevice", "PreferredPaymentMode",
+                          "PreferedOrderCat", "SatisfactionScore", "Complain", "CashbackAmount"]
+CORR_COLS = ["Churn", "Tenure", "SatisfactionScore", "OrderCount", "HourSpendOnApp", "CashbackAmount"]
+FILTERS = {"CustomerStatus": "Customer status", "Gender": "Gender", "TenureGroup": "Tenure group",
+           "PreferredLoginDevice": "Login device", "PreferredPaymentMode": "Payment mode",
+           "PreferedOrderCat": "Order category", "SatisfactionLevel": "Satisfaction level",
+           "ComplaintStatus": "Complaint status"}
 
 
-@st.cache_data
-def load_data(path):
-    df = pd.read_csv(path)
-    # Rebuild labels so they are always correct
+# ---------- Data ----------
+def clean(raw):
+    """Same steps and mappings as the notebook. No rows are removed."""
+    df = raw.copy()
+    for c in df.columns:
+        if not pd.api.types.is_numeric_dtype(df[c]):
+            df[c] = df[c].map(lambda v: v.strip() if isinstance(v, str) else v)
+    for c in MEDIAN_COLS + ["Churn", "SatisfactionScore", "Complain", "CashbackAmount"]:
+        df[c] = pd.to_numeric(df[c], errors="coerce")
+    for c in MEDIAN_COLS:
+        df[c] = df[c].fillna(df[c].median())
+    if not df["Churn"].isin([0, 1]).all():
+        raise ValueError("Churn must contain only 0 or 1, with no blanks.")
+    df = df.astype({"CustomerID": str, "Tenure": int, "CouponUsed": int,
+                    "OrderCount": int, "DaySinceLastOrder": int})
+    df["PreferredLoginDevice"] = df["PreferredLoginDevice"].replace({"Phone": "Mobile Phone"})
+    df["PreferredPaymentMode"] = df["PreferredPaymentMode"].replace(
+        {"CC": "Credit Card", "UPI": "Unified Payments Interface", "COD": "Cash on Delivery"})
+    df["PreferedOrderCat"] = df["PreferedOrderCat"].replace({"Mobile": "Mobile Phone"})
     df["CustomerStatus"] = df["Churn"].map({1: "Churned", 0: "Active"})
-    df["ComplaintStatus"] = df["Complain"].map({1: "Complaint", 0: "No Complaint"})
-    df["TenureGroup"] = pd.cut(df["Tenure"], [-1, 6, 12, 24, float("inf")], labels=TENURE).astype(str)
-    df["SatisfactionLevel"] = pd.cut(df["SatisfactionScore"], [0, 2, 3, 5],
-                                     labels=["Dissatisfied", "Neutral", "Satisfied"]).astype(str)
+    df["TenureGroup"] = pd.cut(df["Tenure"], bins=[-1, 6, 12, 24, float("inf")],
+                               labels=["New", "Regular", "Loyal", "Long-Term"])
+    # Spellings 'Comlaint' and 'Disatisfied' are the notebook's own labels.
+    df["ComplaintStatus"] = df["Complain"].map({1: "Comlaint", 0: "No Complaint"})
+    df["OrderFrequency"] = pd.cut(df["OrderCount"], bins=[-1, 2, 5, float("inf")],
+                                  labels=["Low", "Medium", "High"])
+    df["SatisfactionLevel"] = pd.cut(df["SatisfactionScore"], bins=[0, 2, 3, 5],
+                                     labels=["Disatisfied", "Neutral", "Satisfied"])
     return df
 
 
-def style(fig):
-    fig.update_layout(height=380)
+@st.cache_data(show_spinner="Reading and cleaning data...")
+def load(content, name):
+    if name.lower().endswith(".csv"):
+        raw = pd.read_csv(io.BytesIO(content))
+    else:
+        sheets = pd.read_excel(io.BytesIO(content), sheet_name=None)
+        raw = next((s for s in sheets.values() if set(REQUIRED) <= set(s.columns)),
+                   list(sheets.values())[0])
+    missing = [c for c in REQUIRED if c not in raw.columns]
+    if missing:
+        raise ValueError("Missing columns: " + ", ".join(missing))
+    if raw.empty:
+        raise ValueError("The file has no rows.")
+    return raw, clean(raw)
+
+
+def rates(d, col):
+    t = d.groupby(col, observed=True)["Churn"].agg(customers="count", churned="sum", churn_rate="mean")
+    t["churn_rate"] = (t["churn_rate"] * 100).round(2)
+    return t
+
+
+# ---------- The seven notebook charts ----------
+def summary_of(d, col):
+    t = d.groupby(col, observed=False)["Churn"].agg(total_customer="count", churned_customer="sum",
+                                                    churn_rate="mean")
+    t["churn_rate"] = (t["churn_rate"] * 100).round(2)
+    return t
+
+
+def top(s):
+    return max(s.max() * 1.2, 1) if s.notna().any() else 1
+
+
+def labels(s):
+    return [f"{v:.1f}%" if pd.notna(v) else "" for v in s]
+
+
+def bar_layout(fig, title, x, y, rate, **kw):
+    fig.update_layout(title=dict(text=f"<b>{title}</b>", x=0.5, xanchor="center"),
+                      xaxis_title=f"<b>{x}</b>", yaxis_title=f"<b>{y}</b>",
+                      yaxis=dict(range=[0, top(rate)], showgrid=True, gridcolor="lightgrey", ticksuffix="%"),
+                      template="plotly_white", font=dict(color="black"), **kw)
     return fig
 
 
-def rate_chart(data, column, title, color, order=None):
-    rates = data.groupby(column)["Churn"].mean().mul(100)
-    rates = rates.reindex([x for x in order if x in rates.index]) if order else rates.sort_values(ascending=False)
-    table = rates.reset_index(name="Churn Rate (%)")
-    fig = px.bar(table, x=column, y="Churn Rate (%)", title=title,
-                 text_auto=".1f", color_discrete_sequence=[color])
-    st.plotly_chart(style(fig), width="stretch")
-    st.info(f"**Insight:** {rates.idxmax()} has the highest churn ({rates.max():.1f}%), "
-            f"while {rates.idxmin()} has the lowest ({rates.min():.1f}%).")
+def chart_distribution(d):
+    count = d["CustomerStatus"].value_counts()
+    fig = go.Figure(data=[go.Pie(
+        labels=count.index, values=count.values, hole=0.7,
+        marker=dict(colors=[{"Active": "#00BFFF", "Churned": "#FF4B4B"}[i] for i in count.index]),
+        textinfo="label+percent", textposition="outside",
+        hovertemplate="<b>%{label}</b><b> Customers: %{value:,}; Percentage: %{percent}")])
+    fig.add_annotation(text=f"<b>{count.sum():,}</b><b> Customers</b>", x=0.5, y=0.5,
+                       font=dict(size=16), showarrow=False)
+    fig.update_layout(title=dict(text="<b>Customer Churn Distribution</b>", x=0.5, xanchor="center"),
+                      height=450, showlegend=True,
+                      legend=dict(orientation="h", y=-0.12, x=0.5, xanchor="center"),
+                      template="plotly_white", font=dict(color="black"))
+    return fig
 
 
-st.title("E-Commerce Churn Matrix")
-st.caption("Customer churn analysis dashboard")
-
-if not DEFAULT_PATH.exists():
-    st.error(f"File not found. Place '{DEFAULT_PATH.name}' in the same folder as app.py.")
-    st.stop()
-df = load_data(DEFAULT_PATH)
-
-# Sidebar filters (empty selection means all)
-st.sidebar.header("Filters")
-filtered = df
-for column, label in [("Gender", "Gender"), ("TenureGroup", "Tenure Group"),
-                      ("CityTier", "City Tier"), ("PreferedOrderCat", "Order Category"),
-                      ("PreferredPaymentMode", "Payment Mode"), ("ComplaintStatus", "Complaint Status")]:
-    chosen = st.sidebar.multiselect(label, sorted(df[column].unique()), placeholder="All", key=f"f_{column}")
-    if chosen:
-        filtered = filtered[filtered[column].isin(chosen)]
-
-low, high = int(df["Tenure"].min()), int(df["Tenure"].max())
-months = st.sidebar.slider("Tenure (months)", low, high, (low, high), key="months")
-filtered = filtered[filtered["Tenure"].between(*months)]
+def chart_tenure(d):
+    s = summary_of(d, "TenureGroup")
+    fig = go.Figure(go.Bar(
+        x=s.index.astype(str), y=s["churn_rate"], width=0.5, text=labels(s["churn_rate"]),
+        textposition="outside", customdata=s[["total_customer", "churned_customer"]],
+        hovertemplate="%{x};  Churn Rate:%{y:.2f}%; Total Customer:%{customdata[0]: ,}"
+                      "; Churn Customers:%{customdata[1]:,}"))
+    return bar_layout(fig, "Churn Rate by Tenure Group", "Tenure Group", "Churn Rate(%)", s["churn_rate"],
+                      height=450, showlegend=False, margin=dict(t=80, b=60))
 
 
-def reset_filters():
-    for key in list(st.session_state):
-        if key.startswith("f_"):
-            st.session_state[key] = []
-    st.session_state["months"] = (low, high)
+def chart_gender(d):
+    s = summary_of(d, "Gender")
+    fig = go.Figure(go.Bar(
+        x=s.index, y=s["churn_rate"].values, width=0.5,
+        marker=dict(color=[{"Female": "#00BFFF"}.get(g, "#FF4B4B") for g in s.index]),
+        text=labels(s["churn_rate"]), textposition="outside",
+        customdata=s[["total_customer", "churned_customer"]],
+        hovertemplate="%{x} <b>Churn Rate</b>:%{y:.1f}%; <b>Total Customer</b>:%{customdata[0]:,}"
+                      "; <b>Churned Customer</b>:%{customdata[1]:,}"))
+    return bar_layout(fig, "Churn rate by Gender", "Gender", "Churn Rate(%)", s["churn_rate"],
+                      height=450, showlegend=False, margin=dict(t=80, b=60))
 
 
-st.sidebar.button("Reset Filters", on_click=reset_filters, width="stretch")
+def chart_satisfaction(d):
+    s = summary_of(d, "SatisfactionLevel")
+    fig = go.Figure(go.Bar(
+        x=s.index.astype(str), y=s["churn_rate"].values, width=0.5, textposition="outside",
+        marker=dict(color=["#00BFFF", "#FF4B4B", "gold"]), text=labels(s["churn_rate"]),
+        customdata=s[["total_customer", "churned_customer"]],
+        hovertemplate="%{x}Churn Rate:%{y:.1f}%; Total Customers:%{customdata[0]:}"
+                      "; Churned Customer:%{customdata[1]:}"))
+    return bar_layout(fig, "Churn Rate by Satisfaction Level", "Satisfaction Level", "Churn Rate(%)",
+                      s["churn_rate"], showlegend=False, height=500, margin=dict(t=80, b=60))
 
-# Downloads
-st.sidebar.header("Downloads")
-st.sidebar.download_button("Download Cleaned Data (CSV)", df.to_csv(index=False),
-                           "ecommerce_cleaned.csv", "text/csv", width="stretch")
-st.sidebar.download_button("Download Filtered Data (CSV)", filtered.to_csv(index=False),
-                           "filtered_customers.csv", "text/csv", width="stretch",
-                           disabled=filtered.empty)
 
-if filtered.empty:
-    st.warning("No customers match these filters. Remove a filter to continue.")
-    st.stop()
+def chart_complaint(d):
+    t = (pd.crosstab(d["ComplaintStatus"], d["Churn"], normalize="index") * 100).round(2)
+    t = t.reindex(columns=[0, 1], fill_value=0)
+    fig = go.Figure()
+    for col, name, color in [(0, "Not Churned", "#FA8072"), (1, "Churned", "#87CEEB")]:
+        fig.add_trace(go.Bar(x=t.index, y=t[col], name=name, marker_color=color, text=labels(t[col]),
+                             textposition="outside", hovertemplate="%{x} " + name + ":%{y:.2f}%"))
+    fig.update_layout(
+        title=dict(text="<b>Churn by Complaint Status</b>", x=0.5, xanchor="center"),
+        xaxis=dict(title="<b>Complaint</b>", categoryorder="array",
+                   categoryarray=["Complaint", "No Complaint"]),
+        yaxis=dict(title="<b>Percentage(%)</b>", range=[0, 100], showgrid=True, gridcolor="lightgrey"),
+        barmode="group", height=500, font=dict(color="black"),
+        legend=dict(title="Churn", orientation="v", x=1.02, y=1),
+        template="plotly_white", margin=dict(t=80, r=120, b=60))
+    return fig
 
+
+def chart_category(d):
+    s = summary_of(d, "PreferedOrderCat").sort_values("churn_rate", ascending=False)
+    fig = go.Figure(go.Bar(
+        x=s.index, y=s["churn_rate"].values, text=labels(s["churn_rate"]), textposition="outside",
+        width=0.5, customdata=s[["total_customer", "churned_customer"]],
+        hovertemplate="%{x} Churn Rate:%{y:.1f}% Total Customers:%{customdata[0]:}"
+                      " Churned Cutomer:%{customdata[1]:}"))
+    return bar_layout(fig, "Churn Rate by Preferred Order Category", "Order Category", "Churn(%)",
+                      s["churn_rate"], height=550, margin=dict(t=80, b=60))
+
+
+def chart_heatmap(d):
+    corr = d[CORR_COLS].corr()
+    fig = go.Figure(go.Heatmap(
+        z=corr.values, x=corr.columns, y=corr.index, colorscale="RdBu_r", zmin=-1, zmax=1,
+        text=corr.values, texttemplate="%{text:.2f}",
+        hovertemplate="<b>%{y} vs %{x}</b><br>Correlation: %{z:.2f}<extra></extra>",
+        colorbar=dict(title="Correlation")))
+    fig.update_layout(title=dict(text="<b>Customer Churn Correlation Heatmap</b>", x=0.5,
+                                 xanchor="center", font=dict(size=18)),
+                      height=550, template="plotly_white", font=dict(color="black"),
+                      xaxis=dict(title="<b>Features</b>"), yaxis=dict(title="<b>Features</b>"))
+    return fig
+
+
+def show(fig):
+    st.plotly_chart(fig, width="stretch", theme=None)  # theme=None keeps notebook colors
+
+
+# ---------- Insights and exports ----------
+def insights(d):
+    out = [f"Overall churn is {d.Churn.mean():.1%}; retention is {1 - d.Churn.mean():.1%}."]
+    for col, name in [("TenureGroup", "tenure group"), ("ComplaintStatus", "complaint status"),
+                      ("PreferedOrderCat", "order category"), ("SatisfactionLevel", "satisfaction level"),
+                      ("Gender", "gender")]:
+        r = rates(d, col)
+        if len(r) > 1:
+            hi, lo = r.churn_rate.idxmax(), r.churn_rate.idxmin()
+            out.append(f"By {name}: {hi} churns most ({r.churn_rate[hi]:.1f}%, n={r.customers[hi]:,}); "
+                       f"{lo} churns least ({r.churn_rate[lo]:.1f}%, n={r.customers[lo]:,}).")
+    return out
+
+
+def recommendations(d):
+    base, out = d.Churn.mean() * 100, []
+    t, c, k = rates(d, "TenureGroup"), rates(d, "ComplaintStatus"), rates(d, "PreferedOrderCat")
+    s = rates(d, "SatisfactionLevel")
+    if "New" in t.index and t.churn_rate["New"] > base:
+        out.append(("Onboarding", f"New customers churn at {t.churn_rate['New']:.1f}%. Test a welcome "
+                    "journey, first-order support and check-ins during the first six months."))
+    if "Comlaint" in c.index and c.churn_rate["Comlaint"] > base:
+        out.append(("Complaints", f"Customers with complaints churn at {c.churn_rate['Comlaint']:.1f}%. "
+                    "Track resolution time and follow up after each complaint."))
+    if len(k):
+        name = k.churn_rate.idxmax()
+        out.append(("Order categories", f"{name} has the highest churn ({k.churn_rate.max():.1f}%). "
+                    "Review its delivery, returns and pricing feedback."))
+    if {"Satisfied", "Disatisfied"} <= set(s.index) and s.churn_rate["Satisfied"] > s.churn_rate["Disatisfied"]:
+        out.append(("Unexpected finding", "Satisfied customers churn more than dissatisfied ones. Check when "
+                    "and how the score is collected before acting on it."))
+    out.append(("Retention and engagement", "Trial loyalty rewards with higher-risk groups and compare "
+                "against a control group, because these patterns are associations, not proven causes."))
+    return out
+
+
+def pdf_report(d):
+    buf, css = io.BytesIO(), getSampleStyleSheet()
+    rows = [["Metric", "Value"]] + [[a, b] for a, b in kpis(d)]
+    story = [Paragraph(APP, css["Title"]),
+             Paragraph(f"Dataset overview: {len(d):,} customers in the current selection.", css["BodyText"]),
+             Spacer(1, 10), Table(rows, colWidths=[220, 120], style=[
+                 ("GRID", (0, 0), (-1, -1), .5, colors.HexColor("#E2E8F0")),
+                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E9EFF6"))]),
+             Paragraph("Important findings", css["Heading2"])]
+    story += [Paragraph(escape(x), css["BodyText"], bulletText="•") for x in insights(d)]
+    story.append(Paragraph("Business recommendations", css["Heading2"]))
+    story += [Paragraph(f"<b>{escape(h)}:</b> {escape(x)}", css["BodyText"]) for h, x in recommendations(d)]
+    story.append(Paragraph("Findings show associations, not causation.", css["Italic"]))
+    SimpleDocTemplate(buf, title=APP).build(story)
+    return buf.getvalue()
+
+
+def csv(d):
+    return d.to_csv(index=False).encode("utf-8")
+
+
+def kpis(d):
+    return [("Total customers", f"{len(d):,}"), ("Active customers", f"{int((d.Churn == 0).sum()):,}"),
+            ("Churned customers", f"{int(d.Churn.sum()):,}"), ("Churn rate", f"{d.Churn.mean():.1%}"),
+            ("Average tenure", f"{d.Tenure.mean():.1f} months"), ("Average order count", f"{d.OrderCount.mean():.2f}")]
+
+
+def count_chart(d, col, title):
+    t = d[col].value_counts(sort=False).reset_index()
+    show(px.bar(t, x=col, y="count", title=title, template="plotly_white"))
+
+
+def rate_table(col):
+    st.dataframe(rates(df, col), width="stretch")
+
+
+# ---------- Pages ----------
 def overview():
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Total Customers", f"{len(filtered):,}")
-    c2.metric("Churned Customers", f"{int(filtered['Churn'].sum()):,}")
-    c3.metric("Churn Rate", f"{filtered['Churn'].mean() * 100:.1f}%")
-    c4.metric("Average Tenure", f"{filtered['Tenure'].mean():.1f} months")
-
-    fig = px.pie(filtered, names="CustomerStatus", hole=0.6, title="Customer Churn Distribution",
-                 color="CustomerStatus", color_discrete_map={"Active": GRAPH_COLORS[1], "Churned": GRAPH_COLORS[4]})
-    st.plotly_chart(style(fig), width="stretch")
-    st.info(f"**Insight:** {filtered['Churn'].mean() * 100:.1f}% of the selected customers have churned.")
-
-
-def analysis():
-    left, right = st.columns(2)
-    with left:
-        rate_chart(filtered, "ComplaintStatus", "Churn Rate by Complaint Status", GRAPH_COLORS[2])
-        rate_chart(filtered, "SatisfactionLevel", "Churn Rate by Satisfaction Level", GRAPH_COLORS[3],
-                   ["Dissatisfied", "Neutral", "Satisfied"])
-    with right:
-        rate_chart(filtered, "TenureGroup", "Churn Rate by Tenure Group", GRAPH_COLORS[0], TENURE)
-        rate_chart(filtered, "PreferedOrderCat", "Churn Rate by Order Category", GRAPH_COLORS[5])
-        cols = ["Churn", "Tenure", "SatisfactionScore", "OrderCount", "HourSpendOnApp", "CashbackAmount"]
-        fig = px.imshow(filtered[cols].corr(), text_auto=".2f", zmin=-1, zmax=1,
-                        color_continuous_scale=[GRAPH_COLORS[4], "#FFFFFF", GRAPH_COLORS[0]], title="Correlation Heatmap")
-        st.plotly_chart(style(fig), width="stretch")
-        st.info("**Insight:** Values near 1 or -1 show a strong linear link; values near 0 show a weak one.")
+    cols = st.columns(3)
+    notes = ["Customers in selection", "Have not churned", "Have churned", "Churned ÷ total",
+             "Mean of Tenure", "Mean of OrderCount"]
+    for i, ((name, value), note) in enumerate(zip(kpis(df), notes)):
+        with cols[i % 3]:
+            st.metric(name, value)
+            st.caption(note)
+    a, b = st.columns(2)
+    with a:
+        show(chart_distribution(df))
+    with b:
+        show(chart_tenure(df))
+    st.subheader("Key insights")
+    for x in insights(df)[:4]:
+        st.info(x)
+    with st.expander("Dataset details and data quality (whole file, before filters)"):
+        st.write(f"Shape: {raw.shape[0]:,} rows × {raw.shape[1]} columns. "
+                 f"Duplicate rows (kept): {int(raw.duplicated().sum()):,}")
+        st.dataframe(raw.head(10))
+        st.dataframe(pd.DataFrame({"Data type": raw.dtypes.astype(str), "Missing before": raw.isna().sum(),
+                                   "Missing after": full[raw.columns].isna().sum()}))
+        st.download_button("Download cleaned dataset", csv(full), "ecommerce_cleaned.csv", "text/csv")
 
 
-def final_findings():
-    st.header("Final Findings")
-    st.markdown("""
-    - Overall churn is 16.8%.
-    - New customers (0–6 months) churn the most (32.4%).
-    - Customers who complained churn more (about 32% vs 11%).
-    - Mobile Phone category buyers have the highest churn (27.4%).
-
-    **Recommendations:** improve onboarding, resolve complaints quickly, and investigate Mobile Phone category churn.
-    """)
-
-
-def data_explorer():
-    st.header("Data Explorer")
-    search = st.text_input("Search by Customer ID")
-    columns = st.multiselect("Columns to show", list(filtered.columns), default=list(filtered.columns))
-    table = filtered
-    if search:
-        table = table[table["CustomerID"].astype(str).str.contains(search.strip(), regex=False)]
-    st.caption(f"Showing {len(table):,} customers")
-    st.dataframe(table[columns], hide_index=True)
-
-    with st.expander("Summary Statistics"):
-        summary = filtered.drop(columns="CustomerID").describe().round(2)
-        st.dataframe(summary)
-        st.download_button("Download Summary (CSV)", summary.to_csv(), "summary_statistics.csv", "text/csv")
+def customers():
+    analysis, explorer = st.tabs(["Analysis", "Customer explorer"])
+    with analysis:
+        items = [("Gender", "Gender distribution"), ("Tenure", "Tenure distribution (months)"),
+                 ("OrderFrequency", "Order frequency"), ("PreferredLoginDevice", "Login device"),
+                 ("PreferredPaymentMode", "Payment method"), ("SatisfactionScore", "Satisfaction score"),
+                 ("PreferedOrderCat", "Order category")]
+        cols = st.columns(2)
+        for i, (col, title) in enumerate(items):
+            with cols[i % 2]:
+                count_chart(df, col, title)
+    with explorer:
+        query = st.text_input("Search by CustomerID")
+        status = st.radio("Churn status", ["All", "Active", "Churned"], horizontal=True)
+        view = df[df.CustomerID.str.contains(query.strip(), regex=False)]
+        if status != "All":
+            view = view[view.CustomerStatus == status]
+        st.caption(f"{len(view):,} records. Click a column header to sort.")
+        st.dataframe(view, hide_index=True)
+        if len(view):
+            pick = st.selectbox("Customer details", view.CustomerID)
+            st.dataframe(view[view.CustomerID == pick].iloc[0].astype(str).rename("Value"))
+        st.download_button("Download these records", csv(view), "filtered_customers.csv", "text/csv")
 
 
-st.navigation([
-    st.Page(overview, title="Overview", default=True),
-    st.Page(analysis, title="Analysis"),
-    st.Page(final_findings, title="Final Findings"),
-    st.Page(data_explorer, title="Data Explorer"),
-]).run()
+def churn():
+    a, b = st.columns(2)
+    with a:
+        show(chart_distribution(df))
+    with b:
+        show(chart_gender(df))
+    show(chart_tenure(df))
+    st.subheader("New, Regular, Loyal and Long-Term comparison")
+    rate_table("TenureGroup")
+    t = df.groupby(["Tenure"])["Churn"].mean().mul(100).reset_index()
+    show(px.line(t, x="Tenure", y="Churn", title="Churn rate (%) by tenure in months", template="plotly_white"))
+    st.subheader("Gender comparison")
+    rate_table("Gender")
+    for x in insights(df):
+        if x.startswith(("Overall", "By tenure", "By gender")):
+            st.info(x)
+
+
+def complaints():
+    a, b = st.columns(2)
+    with a:
+        show(chart_satisfaction(df))
+        count_chart(df, "SatisfactionLevel", "Customers by satisfaction level")
+        rate_table("SatisfactionLevel")
+    with b:
+        show(chart_complaint(df))
+        count_chart(df, "ComplaintStatus", "Customers by complaint status")
+        rate_table("ComplaintStatus")
+    for x in insights(df):
+        if x.startswith(("By complaint", "By satisfaction")):
+            st.info(x)
+    st.warning("Satisfaction: 1–2 = Disatisfied, 3 = Neutral, 4–5 = Satisfied. If satisfied customers "
+               "churn more, that is unexpected and does not show that satisfaction causes churn.")
+
+
+def categories():
+    show(chart_category(df))
+    count_chart(df, "PreferedOrderCat", "Customers by order category")
+    rate_table("PreferedOrderCat")
+    for x in insights(df):
+        if x.startswith("By order"):
+            st.info(x + " Compare group sizes before prioritising.")
+
+
+def correlation():
+    show(chart_heatmap(df))
+    corr = df[CORR_COLS].corr()
+    pairs = corr.where(np.triu(np.ones(corr.shape, dtype=bool), k=1)).stack().dropna()
+    for label, value, pair, ok in [("positive", pairs.max(), pairs.idxmax() if len(pairs) else None, pairs.max() > 0),
+                                   ("negative", pairs.min(), pairs.idxmin() if len(pairs) else None, pairs.min() < 0)]:
+        if ok:
+            st.info(f"Strongest {label} correlation: {pair[0]} and {pair[1]} ({value:.2f}).")
+    st.write("Values near +1 or −1 mean a stronger straight-line relationship; values near 0 mean a weak one.")
+    st.dataframe(corr["Churn"].drop("Churn").sort_values().rename("Correlation with Churn"))
+    st.warning("Correlation does not prove causation.")
+
+
+def business():
+    for head, text in recommendations(df):
+        with st.container(border=True):
+            st.subheader(head)
+            st.write(text)
+    st.subheader("Important churn patterns")
+    for x in insights(df):
+        st.write("• " + x)
+    a, b = st.columns(2)
+    a.download_button("Download PDF report", pdf_report(df), "churn_report.pdf", "application/pdf")
+    b.download_button("Download filtered customers", csv(df), "filtered_customers.csv", "text/csv")
+
+
+# ---------- Navigation, upload and filters ----------
+pages = [(overview, "Executive Overview", "dashboard"), (customers, "Customer Analysis", "group"),
+         (churn, "Churn Analysis", "trending_down"), (complaints, "Complaints and Satisfaction", "reviews"),
+         (categories, "Order Category", "category"), (correlation, "Correlation Analysis", "grid_on"),
+         (business, "Insights and Recommendations", "lightbulb")]
+st.sidebar.title("📊 " + APP)
+st.sidebar.caption("Customer Analytics & Retention Insights")
+page = st.navigation([st.Page(f, title=t, icon=f":material/{i}:", url_path=f.__name__) for f, t, i in pages])
+upload = st.sidebar.file_uploader("Upload dataset (.xlsx or .csv)", type=["xlsx", "csv"])
+st.title(page.title)
+if upload is None:
+    st.info("Upload your E Commerce Dataset file (.xlsx or .csv) in the sidebar to start.")
+    st.stop()
+try:
+    raw, full = load(upload.getvalue(), upload.name)
+except Exception as error:
+    st.error(f"Could not read this file. {error}")
+    st.stop()
+
+
+def reset():
+    for col in FILTERS:
+        st.session_state["f_" + col] = []
+
+
+st.sidebar.caption(f"{upload.name}: {len(full):,} rows, {raw.shape[1]} columns")
+st.sidebar.subheader("Filters")
+df = full
+for col, label in FILTERS.items():
+    key = "f_" + col
+    options = sorted(full[col].dropna().astype(str).unique())
+    # Re-saving keeps choices when a filter is hidden; drop values not in a new file.
+    st.session_state[key] = [v for v in st.session_state.get(key, []) if v in options]
+    # Status would force churn to 0% or 100%, so it is only offered on Customer Analysis.
+    if col == "CustomerStatus" and page.title != "Customer Analysis":
+        continue
+    chosen = st.sidebar.multiselect(label, options, key=key, placeholder="All")
+    if chosen:
+        df = df[df[col].astype(str).isin(chosen)]
+st.sidebar.button("Reset filters", on_click=reset, width="stretch")
+
+if df.empty:
+    st.warning("No customers match these filters. Change them or press Reset filters.")
+    st.stop()
+st.caption(f"Showing {len(df):,} of {len(full):,} customers")
+page.run()
