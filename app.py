@@ -1,5 +1,6 @@
 """E-Commerce Churn Intelligence. Run with: streamlit run app.py"""
 import io
+from pathlib import Path
 from xml.sax.saxutils import escape
 
 import numpy as np
@@ -25,6 +26,8 @@ st.markdown("""<style>
 [data-testid="stCaptionContainer"]{color:#64748B}
 </style>""", unsafe_allow_html=True)
 
+# Dataset must sit in the same folder as app.py
+DATA_PATH = Path(__file__).parent / "E Commerce Dataset.xlsx"
 MEDIAN_COLS = ["Tenure", "WarehouseToHome", "HourSpendOnApp", "OrderAmountHikeFromlastYear",
                "CouponUsed", "OrderCount", "DaySinceLastOrder"]
 REQUIRED = MEDIAN_COLS + ["CustomerID", "Churn", "Gender", "PreferredLoginDevice", "PreferredPaymentMode",
@@ -336,16 +339,9 @@ def customers():
 
 
 def churn():
-    a, b = st.columns(2)
-    with a:
-        show(chart_distribution(df))
-    with b:
-        show(chart_gender(df))
-    show(chart_tenure(df))
+    show(chart_gender(df))
     st.subheader("New, Regular, Loyal and Long-Term comparison")
     rate_table("TenureGroup")
-    t = df.groupby(["Tenure"])["Churn"].mean().mul(100).reset_index()
-    show(px.line(t, x="Tenure", y="Churn", title="Churn rate (%) by tenure in months", template="plotly_white"))
     st.subheader("Gender comparison")
     rate_table("Gender")
     for x in insights(df):
@@ -357,7 +353,6 @@ def complaints():
     a, b = st.columns(2)
     with a:
         show(chart_satisfaction(df))
-        count_chart(df, "SatisfactionLevel", "Customers by satisfaction level")
         rate_table("SatisfactionLevel")
     with b:
         show(chart_complaint(df))
@@ -372,7 +367,6 @@ def complaints():
 
 def categories():
     show(chart_category(df))
-    count_chart(df, "PreferedOrderCat", "Customers by order category")
     rate_table("PreferedOrderCat")
     for x in insights(df):
         if x.startswith("By order"):
@@ -413,15 +407,14 @@ pages = [(overview, "Executive Overview", "dashboard"), (customers, "Customer An
 st.sidebar.title("📊 " + APP)
 st.sidebar.caption("Customer Analytics & Retention Insights")
 page = st.navigation([st.Page(f, title=t, icon=f":material/{i}:", url_path=f.__name__) for f, t, i in pages])
-upload = st.sidebar.file_uploader("Upload dataset (.xlsx or .csv)", type=["xlsx", "csv"])
 st.title(page.title)
-if upload is None:
-    st.info("Upload your E Commerce Dataset file (.xlsx or .csv) in the sidebar to start.")
+if not DATA_PATH.exists():
+    st.error(f"Dataset not found. Put '{DATA_PATH.name}' in this folder: {DATA_PATH.parent}")
     st.stop()
 try:
-    raw, full = load(upload.getvalue(), upload.name)
+    raw, full = load(DATA_PATH.read_bytes(), DATA_PATH.name)
 except Exception as error:
-    st.error(f"Could not read this file. {error}")
+    st.error(f"Could not read the dataset. {error}")
     st.stop()
 
 
@@ -430,13 +423,13 @@ def reset():
         st.session_state["f_" + col] = []
 
 
-st.sidebar.caption(f"{upload.name}: {len(full):,} rows, {raw.shape[1]} columns")
+st.sidebar.caption(f"{DATA_PATH.name}: {len(full):,} rows, {raw.shape[1]} columns")
 st.sidebar.subheader("Filters")
 df = full
 for col, label in FILTERS.items():
     key = "f_" + col
     options = sorted(full[col].dropna().astype(str).unique())
-    # Re-saving keeps choices when a filter is hidden; drop values not in a new file.
+    # Re-saving keeps choices when a filter is hidden; drop values not in the file.
     st.session_state[key] = [v for v in st.session_state.get(key, []) if v in options]
     # Status would force churn to 0% or 100%, so it is only offered on Customer Analysis.
     if col == "CustomerStatus" and page.title != "Customer Analysis":
