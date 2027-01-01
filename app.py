@@ -23,11 +23,13 @@ st.markdown("""<style>
 [data-testid="stMetric"],.stPlotlyChart{background:#fff;border:1px solid #E2E8F0;border-radius:12px;
  padding:12px;box-shadow:0 2px 8px rgba(23,32,51,.05)}
 .stPlotlyChart{padding:4px}
-[data-testid="stCaptionContainer"]{color:#64748B}
+[data-testid="stCaptionContainer"],[data-testid="stMetricLabel"]{color:#64748B}
+h1,h2,h3{color:#172033;letter-spacing:-.01em}
+.block-container{padding-top:3rem;max-width:1300px}
 </style>""", unsafe_allow_html=True)
 
-# Dataset must sit in the same folder as app.py
-DATA_PATH = Path(__file__).parent / "E Commerce Dataset.xlsx"
+# Default dataset: same folder as app.py
+DATA_PATH = Path(__file__).resolve().parent / "ecommerce_cleaned.csv"
 MEDIAN_COLS = ["Tenure", "WarehouseToHome", "HourSpendOnApp", "OrderAmountHikeFromlastYear",
                "CouponUsed", "OrderCount", "DaySinceLastOrder"]
 REQUIRED = MEDIAN_COLS + ["CustomerID", "Churn", "Gender", "PreferredLoginDevice", "PreferredPaymentMode",
@@ -39,7 +41,7 @@ FILTERS = {"CustomerStatus": "Customer status", "Gender": "Gender", "TenureGroup
            "ComplaintStatus": "Complaint status"}
 
 
-#Data
+# ---------- Data ----------
 def clean(raw):
     """Same steps and mappings as the notebook. No rows are removed."""
     df = raw.copy()
@@ -71,13 +73,8 @@ def clean(raw):
 
 
 @st.cache_data(show_spinner="Reading and cleaning data...")
-def load(content, name):
-    if name.lower().endswith(".csv"):
-        raw = pd.read_csv(io.BytesIO(content))
-    else:
-        sheets = pd.read_excel(io.BytesIO(content), sheet_name=None)
-        raw = next((s for s in sheets.values() if set(REQUIRED) <= set(s.columns)),
-                   list(sheets.values())[0])
+def load(content):
+    raw = pd.read_csv(io.BytesIO(content))
     missing = [c for c in REQUIRED if c not in raw.columns]
     if missing:
         raise ValueError("Missing columns: " + ", ".join(missing))
@@ -85,13 +82,14 @@ def load(content, name):
         raise ValueError("The file has no rows.")
     return raw, clean(raw)
 
+
 def rates(d, col):
     t = d.groupby(col, observed=True)["Churn"].agg(customers="count", churned="sum", churn_rate="mean")
     t["churn_rate"] = (t["churn_rate"] * 100).round(2)
     return t
 
 
-#The seven notebook charts
+# ---------- The seven notebook charts ----------
 def summary_of(d, col):
     t = d.groupby(col, observed=False)["Churn"].agg(total_customer="count", churned_customer="sum",
                                                     churn_rate="mean")
@@ -214,7 +212,7 @@ def show(fig):
     st.plotly_chart(fig, width="stretch", theme=None)  # theme=None keeps notebook colors
 
 
-#Insights and exports
+# ---------- Insights and exports ----------
 def insights(d):
     out = [f"Overall churn is {d.Churn.mean():.1%}; retention is {1 - d.Churn.mean():.1%}."]
     for col, name in [("TenureGroup", "tenure group"), ("ComplaintStatus", "complaint status"),
@@ -286,7 +284,7 @@ def rate_table(col):
     st.dataframe(rates(df, col), width="stretch")
 
 
-#Pages
+# ---------- Pages ----------
 def overview():
     cols = st.columns(3)
     notes = ["Customers in selection", "Have not churned", "Have churned", "Churned ÷ total",
@@ -330,11 +328,15 @@ def customers():
         if status != "All":
             view = view[view.CustomerStatus == status]
         st.caption(f"{len(view):,} records. Click a column header to sort.")
-        st.dataframe(view, hide_index=True)
+        shown = st.multiselect("Columns to show", list(view.columns), default=list(view.columns),
+                               key="columns") or list(view.columns)
+        st.dataframe(view[shown], hide_index=True)
         if len(view):
+            st.subheader("Summary statistics")
+            st.dataframe(view[shown].describe(include="number" if view[shown].select_dtypes("number").shape[1] else "all"))
             pick = st.selectbox("Customer details", view.CustomerID)
             st.dataframe(view[view.CustomerID == pick].iloc[0].astype(str).rename("Value"))
-        st.download_button("Download these records", csv(view), "filtered_customers.csv", "text/csv")
+        st.download_button("Download explorer data", csv(view[shown]), "explorer_data.csv", "text/csv")
 
 
 def churn():
@@ -393,36 +395,43 @@ def business():
     st.subheader("Important churn patterns")
     for x in insights(df):
         st.write("• " + x)
-    a, b = st.columns(2)
+    a, b, c = st.columns(3)
+    c.download_button("Download cleaned dataset", csv(full), "ecommerce_cleaned.csv", "text/csv",
+                      key="clean_insights")
     a.download_button("Download PDF report", pdf_report(df), "churn_report.pdf", "application/pdf")
     b.download_button("Download filtered customers", csv(df), "filtered_customers.csv", "text/csv")
 
 
-#Navigation, upload and filters
+# ---------- Navigation, upload and filters ----------
 pages = [(overview, "Executive Overview", "dashboard"), (customers, "Customer Analysis", "group"),
          (churn, "Churn Analysis", "trending_down"), (complaints, "Complaints and Satisfaction", "reviews"),
          (categories, "Order Category", "category"), (correlation, "Correlation Analysis", "grid_on"),
          (business, "Insights and Recommendations", "lightbulb")]
-st.sidebar.title(" " + APP)
+st.sidebar.title("📊 " + APP)
 st.sidebar.caption("Customer Analytics & Retention Insights")
 page = st.navigation([st.Page(f, title=t, icon=f":material/{i}:", url_path=f.__name__) for f, t, i in pages])
 st.title(page.title)
-if not DATA_PATH.exists():
-    st.error(f"Dataset not found. Put '{DATA_PATH.name}' in this folder: {DATA_PATH.parent}")
+upload = st.sidebar.file_uploader("Use another CSV (optional)", type="csv")
+if upload is None and not DATA_PATH.is_file():
+    st.error(f"Default dataset not found. Put '{DATA_PATH.name}' in the same folder as app.py "
+             f"({DATA_PATH.parent}), or upload a CSV in the sidebar.")
     st.stop()
+source = upload.name if upload else DATA_PATH.name
 try:
-    raw, full = load(DATA_PATH.read_bytes(), DATA_PATH.name)
+    raw, full = load(upload.getvalue() if upload else DATA_PATH.read_bytes())
 except Exception as error:
-    st.error(f"Could not read the dataset. {error}")
+    hint = " Remove the uploaded file to return to the default dataset." if upload else ""
+    st.error(f"Could not read {source}. {error}{hint}")
     st.stop()
 
 
 def reset():
     for col in FILTERS:
         st.session_state["f_" + col] = []
+    st.session_state.pop("tenure", None)
 
 
-st.sidebar.caption(f"{DATA_PATH.name}: {len(full):,} rows, {raw.shape[1]} columns")
+st.sidebar.caption(f"{source}: {len(full):,} rows, {raw.shape[1]} columns")
 st.sidebar.subheader("Filters")
 df = full
 for col, label in FILTERS.items():
@@ -436,6 +445,13 @@ for col, label in FILTERS.items():
     chosen = st.sidebar.multiselect(label, options, key=key, placeholder="All")
     if chosen:
         df = df[df[col].astype(str).isin(chosen)]
+low, high = int(full.Tenure.min()), int(full.Tenure.max())
+if low < high:
+    start, end = st.session_state.get("tenure", (low, high))
+    start, end = max(low, min(start, high)), min(high, max(end, low))
+    st.session_state["tenure"] = (start, end)
+    chosen_range = st.sidebar.slider("Tenure range (months)", low, high, key="tenure")
+    df = df[df.Tenure.between(*chosen_range)]
 st.sidebar.button("Reset filters", on_click=reset, width="stretch")
 
 if df.empty:
